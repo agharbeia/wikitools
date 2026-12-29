@@ -59,6 +59,11 @@ present in the file, with the strings themselves being in the source
 language, which is the outcome from step one.
 This is intended to guarantee the ordering of the strings, and that no
 artefacts are introduced.
+
+For a direct comparison of two catalogues, use union, intersection or
+difference with BASE and --catalogue OTHER. These commands compare string
+identifiers, keeping the values, order and optional @metadata of BASE.
+Union appends new identifiers in the order in which they appear in OTHER.
 """
 from __future__ import annotations
 import sys, argparse, json
@@ -122,13 +127,35 @@ patchcommand.add_argument('--patch', required=True, dest='patch', type=argparse.
 		help='Localisation string, modified somehow, to patch the base with. This will not be modified.')
 
 
-#grepcommand = commands.add_parser('grep', parents=[ap0], description="""
-#	Extracts from one catalogue strings that exist in another, identified by id's.
-#""",
-#	help="Extracts from one catalogue strings that exist in another, identified by id's.")
+def catalogue_operation(args) -> None:
+	base = read_strings('base', args.base, OrderedDict)
+	other = read_strings('other catalogue', args.catalogue, OrderedDict)
+	# Metadata describes the base localisation and is not a message identifier.
+	other.pop('@metadata', None)
 
-#grepcommand.add_argument('target', metavar='TARGET', type=argparse.FileType('r', encoding='utf-8'),
-#		help='Filename from which to read the strings to search for in BASE.')
+	if args.operation == 'union':
+		for string_id, value in other.items():
+			base.setdefault(string_id, value)
+	elif args.operation == 'intersection':
+		for string_id in base.keys() - other.keys() - {'@metadata'}:
+			del base[string_id]
+	else:  # relative complement of the other catalogue in the base
+		for string_id in base.keys() & other.keys():
+			del base[string_id]
+
+	write_strings(args.operation, base, args.updated)
+
+
+for operation, description in (
+	('union', 'Append strings whose identifiers are missing from BASE.'),
+	('intersection', 'Keep strings in BASE whose identifiers also occur in the other catalogue.'),
+	('difference', 'Keep strings in BASE whose identifiers are missing from the other catalogue.'),
+):
+	command = commands.add_parser(operation, parents=[ap0], help=description,
+		description=description + ' Preserves the order, values and metadata of BASE.')
+	command.add_argument('--catalogue', required=True, type=argparse.FileType('r', encoding='utf-8'),
+		help='The other catalogue to compare with BASE.')
+	command.set_defaults(func=catalogue_operation, operation=operation)
 
 
 def report(*s) -> None:
